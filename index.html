@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>My room</title>
+<style>
+  body{margin:0;font-family:system-ui,sans-serif;background:#fff;color:#222;-webkit-user-select:none;user-select:none}
+  header{padding:calc(10px + env(safe-area-inset-top)) 12px 6px}
+  h1{font-size:18px;margin:0}
+  p{margin:4px 0;font-size:13px;color:#555}
+  svg{display:block;width:100%;touch-action:none}
+  .bar{display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px}
+  button{font:inherit;font-size:15px;padding:10px 12px;border:1px solid #999;border-radius:10px;background:#f4f4f4}
+  button:disabled{opacity:.35}
+  #sel{font-weight:bold;padding:8px 12px;font-size:15px;min-height:20px}
+</style></head><body>
+<header><h1>My room — drag to move</h1>
+<p>Drag a piece to move it. Tap it, then use the buttons. Saves by itself.</p></header>
+<svg id="plan"></svg>
+<div id="sel">Tap a piece</div>
+<div class="bar">
+  <button id="rot" disabled>↻ Turn</button>
+  <button id="wider" disabled>Wider</button><button id="narrower" disabled>Narrower</button>
+  <button id="longer" disabled>Longer</button><button id="shorter" disabled>Shorter</button>
+</div>
+<div class="bar">
+  <button id="roomw">Room width</button><button id="roomh">Room depth</button>
+  <button id="add">+ Add piece</button><button id="del" disabled style="color:#c00;border-color:#c00">Delete</button><button id="reset">Reset</button>
+</div>
+<script>
+const KEY = "room.v1", GRID = 5;
+const START = { W: 400, H: 360, items: [
+  { n: "Bed", x: 120, y: 0, w: 140, h: 200, f: "#c0392b" },
+  { n: "Ledge", x: 300, y: 0, w: 100, h: 30, f: "#bbbbbb" },
+  { n: "Wardrobe", x: 340, y: 60, w: 60, h: 110, f: "#f4f4f4" },
+  { n: "Dresser", x: 345, y: 180, w: 55, h: 80, f: "#e8eef8" },
+  { n: "Piano", x: 0, y: 0, w: 45, h: 145, f: "#5b3a29" },
+  { n: "Fan", x: 0, y: 150, w: 35, h: 30, f: "#dddddd" },
+  { n: "Desk", x: 0, y: 200, w: 70, h: 130, f: "#fafafa" },
+  { n: "Chair", x: 85, y: 245, w: 55, h: 55, f: "#333333" },
+  { n: "Door", x: 150, y: 350, w: 85, h: 10, f: "#8fd3ff" },
+  { n: "Brick", x: 235, y: 335, w: 35, h: 25, f: "#b5543c" },
+  { n: "Weights", x: 275, y: 280, w: 75, h: 70, f: "#e74c3c" },
+]};
+let st; try { st = JSON.parse(localStorage.getItem(KEY)) || null } catch {}
+st = st || structuredClone(START);
+let sel = -1, drag = null;
+const svg = document.getElementById("plan"), NS = "http://www.w3.org/2000/svg";
+const save = () => localStorage.setItem(KEY, JSON.stringify(st));
+const snap = v => Math.round(v / GRID) * GRID;
+const dark = c => { const n = parseInt(c.slice(1), 16); return ((n >> 16) * .3 + (n >> 8 & 255) * .59 + (n & 255) * .11) < 140; };
+const el = (t, a, p) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); p.appendChild(e); return e; };
+
+function draw() {
+  const P = 15;
+  svg.setAttribute("viewBox", `${-P} ${-P} ${st.W + 2 * P} ${st.H + 2 * P}`);
+  svg.innerHTML = "";
+  el("rect", { x: 0, y: 0, width: st.W, height: st.H, fill: "#f3e3c8", stroke: "#333", "stroke-width": 4 }, svg);
+  for (let x = 50; x < st.W; x += 50) el("line", { x1: x, y1: 0, x2: x, y2: st.H, stroke: "#0001" }, svg);
+  for (let y = 50; y < st.H; y += 50) el("line", { x1: 0, y1: y, x2: st.W, y2: y, stroke: "#0001" }, svg);
+  st.items.forEach((it, i) => {
+    const g = el("g", { "data-i": i }, svg);
+    el("rect", { x: it.x, y: it.y, width: it.w, height: it.h, rx: 3, fill: it.f,
+      stroke: i === sel ? "#0a84ff" : "#333", "stroke-width": i === sel ? 4 : 1.5 }, g);
+    const vert = it.h > it.w * 1.5, cx = it.x + it.w / 2, thin = Math.min(it.w, it.h) < 16;
+    const L = vert ? it.h : it.w, sh = vert ? it.w : it.h;  // text runs along L
+    const fs = Math.max(8, Math.min(16, (L - 4) / (it.n.length * .62), thin ? 16 : sh * .8));
+    // thin pieces (door): label sits just inside the room, next to the strip
+    const cy = thin && !vert ? (it.y + it.h > st.H / 2 ? it.y - fs * .7 : it.y + it.h + fs * .7) : it.y + it.h / 2;
+    const t = el("text", { x: cx, y: cy + fs / 3, "font-size": fs, "text-anchor": "middle", "font-weight": "bold",
+      fill: thin ? "#222" : dark(it.f) ? "#fff" : "#222", "pointer-events": "none",
+      transform: vert ? `rotate(-90 ${cx} ${cy})` : "" }, g);
+    t.textContent = it.n;
+  });
+  const it = st.items[sel];
+  document.getElementById("sel").textContent = it ? `${it.n}: ${it.w} × ${it.h} cm` : `Tap a piece · room ${st.W} × ${st.H} cm`;
+  for (const id of ["rot", "wider", "narrower", "longer", "shorter", "del"]) document.getElementById(id).disabled = !it;
+}
+function pt(e) { const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); }
+svg.addEventListener("pointerdown", e => {
+  const g = e.target.closest("g"); if (!g) { sel = -1; draw(); return; }
+  sel = +g.dataset.i; const it = st.items[sel], p = pt(e);
+  drag = { dx: p.x - it.x, dy: p.y - it.y }; svg.setPointerCapture(e.pointerId); draw();
+});
+svg.addEventListener("pointermove", e => {
+  if (!drag) return; const it = st.items[sel], p = pt(e);
+  it.x = Math.max(0, Math.min(st.W - it.w, snap(p.x - drag.dx)));
+  it.y = Math.max(0, Math.min(st.H - it.h, snap(p.y - drag.dy))); draw();
+});
+svg.addEventListener("pointerup", () => { if (drag) { drag = null; save(); } });
+const act = (id, fn) => document.getElementById(id).onclick = () => { fn(st.items[sel]); fit(); save(); draw(); };
+function fit() { for (const it of st.items) { it.w = Math.min(it.w, st.W); it.h = Math.min(it.h, st.H);
+  it.x = Math.max(0, Math.min(st.W - it.w, it.x)); it.y = Math.max(0, Math.min(st.H - it.h, it.y)); } }
+act("rot", it => { const cx = it.x + it.w / 2, cy = it.y + it.h / 2; [it.w, it.h] = [it.h, it.w]; it.x = snap(cx - it.w / 2); it.y = snap(cy - it.h / 2); });
+act("wider", it => it.w += 10); act("narrower", it => it.w = Math.max(10, it.w - 10));
+act("longer", it => it.h += 10); act("shorter", it => it.h = Math.max(10, it.h - 10));
+act("del", () => { st.items.splice(sel, 1); sel = -1; });
+act("roomw", () => { const v = +prompt("Room width in cm (left ↔ right):", st.W); if (v > 50) st.W = v; });
+act("roomh", () => { const v = +prompt("Room depth in cm (top ↕ bottom):", st.H); if (v > 50) st.H = v; });
+act("add", () => { const n = prompt("Name of the piece:"); if (n) { st.items.push({ n, x: 0, y: 0, w: 60, h: 40, f: "#ccddee" }); sel = st.items.length - 1; } });
+act("reset", () => { if (confirm("Go back to the first draft?")) { st = structuredClone(START); sel = -1; } });
+draw();
+</script>
+</body></html>
